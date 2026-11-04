@@ -1,0 +1,259 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<title>국제유가 → 국내 휘발유가 반영 시차 (차분)</title>
+<style>
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; padding: 40px 24px;
+    background: #f9f9f7;
+    font-family: system-ui, -apple-system, "Segoe UI", "Malgun Gothic", sans-serif;
+    display: flex; justify-content: center;
+  }
+  .viz-root {
+    color-scheme: light;
+    --surface-1:      #fcfcfb;
+    --text-primary:   #0b0b0b;
+    --text-secondary: #52514e;
+    --text-muted:     #898781;
+    --grid:           #e1e0d9;
+    --axis:           #c3c2b7;
+    --border:         rgba(11,11,11,0.10);
+    --band:           rgba(11,11,11,0.045);
+    --series-dubai:   #2a78d6;
+    --series-brent:   #eb6834;
+    --series-wti:     #1baf7a;
+
+    width: 100%; max-width: 1040px;
+    background: var(--surface-1);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 26px 28px 22px;
+  }
+  @media (prefers-color-scheme: dark) {
+    body { background: #0d0d0d; }
+    :root:where(:not([data-theme="light"])) .viz-root {
+      color-scheme: dark;
+      --surface-1:      #1a1a19;
+      --text-primary:   #ffffff;
+      --text-secondary: #c3c2b7;
+      --text-muted:     #898781;
+      --grid:           #2c2c2a;
+      --axis:           #383835;
+      --border:         rgba(255,255,255,0.10);
+      --band:           rgba(255,255,255,0.055);
+      --series-dubai:   #3987e5;
+      --series-brent:   #d95926;
+      --series-wti:     #199e70;
+    }
+  }
+  :root[data-theme="dark"] .viz-root {
+    color-scheme: dark;
+    --surface-1:      #1a1a19;
+    --text-primary:   #ffffff;
+    --text-secondary: #c3c2b7;
+    --text-muted:     #898781;
+    --grid:           #2c2c2a;
+    --axis:           #383835;
+    --border:         rgba(255,255,255,0.10);
+    --band:           rgba(255,255,255,0.055);
+    --series-dubai:   #3987e5;
+    --series-brent:   #d95926;
+    --series-wti:     #199e70;
+  }
+
+  h1 { font-size: 20px; font-weight: 700; color: var(--text-primary); margin: 0 0 5px; letter-spacing: -0.2px; }
+  .sub { font-size: 13.5px; color: var(--text-secondary); margin: 0 0 3px; line-height: 1.55; }
+  .meta { font-size: 12px; color: var(--text-muted); margin: 0 0 16px; }
+
+  .legend { display: flex; gap: 20px; align-items: center; margin: 0 0 6px 2px; flex-wrap: wrap; }
+  .legend-item { display: flex; align-items: center; gap: 7px; font-size: 12.5px; color: var(--text-secondary); }
+  .swatch { width: 11px; height: 11px; border-radius: 3px; flex: none; }
+
+  svg { display: block; width: 100%; height: auto; overflow: visible; }
+  .grid-line { stroke: var(--grid); stroke-width: 1; }
+  .axis-line { stroke: var(--axis); stroke-width: 1; }
+  .tick { font-size: 11px; fill: var(--text-muted); font-variant-numeric: tabular-nums; }
+  .axis-title { font-size: 11.5px; fill: var(--text-secondary); }
+  .series { fill: none; stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
+  .peak-ring { stroke: var(--surface-1); stroke-width: 2.5; }
+  .direct-label { font-size: 12.5px; font-weight: 600; }
+  .leader { stroke-width: 1; fill: none; }
+  .anno-kicker { font-size: 11.5px; fill: var(--text-muted); text-anchor: middle; }
+  .anno-head { font-size: 16px; font-weight: 700; fill: var(--text-primary); text-anchor: middle; }
+  .anno-detail { font-size: 11.5px; fill: var(--text-secondary); text-anchor: middle; }
+
+  .crosshair { stroke: var(--axis); stroke-width: 1; pointer-events: none; opacity: 0; }
+  .hover-dot { pointer-events: none; opacity: 0; stroke: var(--surface-1); stroke-width: 2; }
+  #tip {
+    position: absolute; pointer-events: none; opacity: 0; transition: opacity .1s;
+    background: var(--surface-1); border: 1px solid var(--border);
+    border-radius: 7px; padding: 9px 11px; font-size: 12px; color: var(--text-primary);
+    box-shadow: 0 3px 14px rgba(0,0,0,.13); white-space: nowrap; z-index: 5;
+  }
+  #tip .tip-lag { font-weight: 700; margin-bottom: 5px; font-size: 12.5px; }
+  #tip .tip-row { display: flex; align-items: center; gap: 7px; line-height: 1.7; }
+  #tip .tip-name { color: var(--text-secondary); min-width: 40px; }
+  #tip .tip-val { font-variant-numeric: tabular-nums; margin-left: auto; }
+
+  .foot { font-size: 11.5px; color: var(--text-muted); line-height: 1.85; margin: 14px 0 0; }
+  .foot b { color: var(--text-secondary); font-weight: 600; }
+
+  details { margin-top: 16px; border-top: 1px solid var(--border); padding-top: 12px; }
+  summary { font-size: 12.5px; color: var(--text-secondary); cursor: pointer; font-weight: 600; }
+  table { border-collapse: collapse; margin-top: 12px; font-size: 11.5px; width: 100%; }
+  th, td { padding: 4px 8px; text-align: right; font-variant-numeric: tabular-nums; border-bottom: 1px solid var(--grid); color: var(--text-secondary); }
+  th { color: var(--text-primary); font-weight: 600; text-align: right; }
+  th:first-child, td:first-child { text-align: center; }
+  tr.pk td { background: var(--band); color: var(--text-primary); font-weight: 700; }
+</style>
+</head>
+<body>
+<div class="viz-root" id="root">
+
+  <h1>변화량으로 보면, 국제유가 신호는 약 2주 뒤에 가장 강하다 — 하지만 약하다</h1>
+  <p class="sub">국내 휘발유 전국평균가의 <b>전일 대비 변화</b>를 <b>N일 전</b> 국제유가의 전일 대비 변화와 짝지어 상관계수를 계산했다. 당일(lag 0)은 거의 0이고, <b>1~2주 구간</b>에서 최고점을 찍는다.</p>
+  <p class="meta">2008-04-15 ~ 2026-11 일별 · 휘발유(B027) 전국평균가 차분 vs 국제유가(USD/배럴) 차분 · 휴장일 국제유가는 직전 거래일 값으로 채움(LOCF)</p>
+
+  <div class="legend">
+    <div class="legend-item"><span class="swatch" style="background:var(--series-dubai)"></span>Dubai</div>
+    <div class="legend-item"><span class="swatch" style="background:var(--series-brent)"></span>Brent</div>
+    <div class="legend-item"><span class="swatch" style="background:var(--series-wti)"></span>WTI</div>
+    <div class="legend-item" style="color:var(--text-muted)">● = 유종별 최고점</div>
+  </div>
+
+  <div style="position:relative" id="wrap">
+  <svg viewBox="0 0 1000 520" id="chart" aria-label="lag별 차분 상관계수 곡선">
+    <g id="static"></g>
+    <!-- hover 레이어 -->
+    <line class="crosshair" id="cross" y1="46" y2="468"/>
+    <circle class="hover-dot" id="hd-dubai" r="4.5" fill="var(--series-dubai)"/>
+    <circle class="hover-dot" id="hd-brent" r="4.5" fill="var(--series-brent)"/>
+    <circle class="hover-dot" id="hd-wti"   r="4.5" fill="var(--series-wti)"/>
+    <rect id="hit" x="62" y="46" width="842" height="422" fill="transparent"/>
+  </svg>
+  <div id="tip"></div>
+  </div>
+
+  <p class="foot">
+    <b>y축은 0부터 그렸습니다.</b> 7월 31일 수준(level) 상관은 0.88~0.92였지만, 18년 공통 추세를 걷어낸 변화량 기준으로는 <b>최고점도 0.14</b>에 그칩니다. 그때의 0.9는 대부분 "둘 다 함께 올랐다"가 만든 값이었다는 확인입니다.<br>
+    <b>최고점 위치는 1~2주로 당겨졌습니다</b> (수준 상관에서는 16~19일). 다만 lag 7~30 전 구간이 0.06~0.14로 고르게 높아, 효과가 <b>특정 하루에 몰리지 않고 2~4주에 걸쳐 나뉘어</b> 반영된다는 신호로 읽힙니다. lag 하나씩의 상관이 작게 나오는 이유이기도 합니다.<br>
+    국제유가는 거래일만 존재하므로 국내 일별 데이터를 날짜 축으로 두고, 주말·공휴일은 직전 거래일 가격으로 채운 뒤 차분했습니다.
+  </p>
+
+  <details>
+    <summary>데이터 표로 보기 (lag 0~30)</summary>
+    <table id="tbl">
+      <thead><tr><th>lag</th><th>Dubai</th><th>Brent</th><th>WTI</th></tr></thead>
+      <tbody></tbody>
+    </table>
+  </details>
+
+</div>
+
+<script>
+const LAGS = Array.from({length:31}, (_,i)=>i);
+const D = [0.04131574678882947,0.06851375554045924,0.0527092353604722,0.047330786865507866,0.05214525475951345,0.04585749751028748,0.07544965100858013,0.09240287162569363,0.10224099660473904,0.09236818633615769,0.07468029947344061,0.0803898726129842,0.09018334795056236,0.0972040529431391,0.10145720723057915,0.12120741451652234,0.11657903452238567,0.10119736673999845,0.08582165157613901,0.11209585292096082,0.10395747045854836,0.10028150525819028,0.11548109165168048,0.10472154217640166,0.10123067223742088,0.08232362941091241,0.09829387977460491,0.08963703774199504,0.0909914312853798,0.10311705173830822,0.08590300222318978];
+const B = [0.01634480719573472,0.05148864450390834,0.06534013505004337,0.05931944625141479,0.08825801949832414,0.07041851798927752,0.08568974372012642,0.11137423138542887,0.12486853658310113,0.12099999070157115,0.1035044583081842,0.10039392690346471,0.09942632217911043,0.11927900005878402,0.1377131461107797,0.12313431803747066,0.12412667379310088,0.10030545205082245,0.08249966933683826,0.08457119995270777,0.10653133300250398,0.09813194816452483,0.10313075361379725,0.08800563958952934,0.08357360383048973,0.08153297265006848,0.08294166131815421,0.08518695909898563,0.07476922808046634,0.07668475536754746,0.07562382104725576];
+const W = [0.024140343429378534,0.05676001499775322,0.06453130997805541,0.062415787974945736,0.08500785260701973,0.06770557433618626,0.07577052784258878,0.09361346723964432,0.10363441295094816,0.09679891490850681,0.08680743967560797,0.0851985644302279,0.08021761171849731,0.09114587071640555,0.1058505617146654,0.09387963797627953,0.09387767249521146,0.07903812671632263,0.060324958429491704,0.06277061370325943,0.08134343611628846,0.07566000462852916,0.08248471801772422,0.07446733341043694,0.07120777172187501,0.06869305590786018,0.07206678448152952,0.0729717988354174,0.06237947472175804,0.06609878881721248,0.0656345308822223];
+
+const X0=62, X1=904, Y0=46, Y1=468, RMIN=0, RMAX=0.15;
+const xs = l => X0 + l*(X1-X0)/30;
+const ys = r => Y1 - (r-RMIN)*(Y1-Y0)/(RMAX-RMIN);
+const argmax = a => a.indexOf(Math.max(...a));
+const PEAK = {D:argmax(D), B:argmax(B), W:argmax(W)};   // D=15, B=14, W=14
+
+const NS='http://www.w3.org/2000/svg';
+const g=document.getElementById('static');
+function el(tag, attrs, text){
+  const e=document.createElementNS(NS, tag);
+  for(const k in attrs) e.setAttribute(k, attrs[k]);
+  if(text!==undefined) e.textContent=text;
+  g.appendChild(e); return e;
+}
+
+// 최고점 구간 밴드 (lag 7~16)
+el('rect',{x:xs(7), y:Y0, width:xs(16)-xs(7), height:Y1-Y0, fill:'var(--band)'});
+
+// 가로 그리드 + y 눈금
+[0,0.03,0.06,0.09,0.12,0.15].forEach(v=>{
+  el('line',{class:'grid-line', x1:X0, y1:ys(v), x2:X1, y2:ys(v)});
+  el('text',{class:'tick', x:54, y:ys(v)+4, 'text-anchor':'end'}, v.toFixed(2));
+});
+el('text',{class:'axis-title', x:20, y:258, 'text-anchor':'middle', transform:'rotate(-90 20 258)'}, '상관계수 r (차분)');
+
+// x축
+el('line',{class:'axis-line', x1:X0, y1:Y1, x2:X1, y2:Y1});
+[0,5,10,15,20,25,30].forEach(l=> el('text',{class:'tick', x:xs(l), y:487, 'text-anchor':'middle'}, l));
+el('text',{class:'axis-title', x:483, y:509, 'text-anchor':'middle'}, 'lag — 국내 휘발유가 변화를 며칠 전 국제유가 변화와 짝지었는지 (일)');
+
+// 주석 (하단 빈 영역)
+el('text',{class:'anno-kicker', x:xs(23), y:ys(0.042)}, '최고점');
+el('text',{class:'anno-head',   x:xs(23), y:ys(0.042)+25}, '약 2주 (14~15일)');
+el('text',{class:'anno-detail', x:xs(23), y:ys(0.042)+48}, `Brent ${B[PEAK.B].toFixed(3)} · Dubai ${D[PEAK.D].toFixed(3)} · WTI ${W[PEAK.W].toFixed(3)}`);
+
+// 시계열
+const pts = a => a.map((v,l)=>xs(l).toFixed(1)+','+ys(v).toFixed(1)).join(' ');
+el('polyline',{class:'series', stroke:'var(--series-wti)',   points:pts(W)});
+el('polyline',{class:'series', stroke:'var(--series-dubai)', points:pts(D)});
+el('polyline',{class:'series', stroke:'var(--series-brent)', points:pts(B)});
+
+// 최고점 마커
+[['B',B,'--series-brent'],['D',D,'--series-dubai'],['W',W,'--series-wti']].forEach(([k,a,c])=>{
+  el('circle',{class:'peak-ring', cx:xs(PEAK[k]), cy:ys(a[PEAK[k]]), r:5, fill:`var(${c})`});
+});
+
+// 직접 라벨 (우측 끝, 겹침 방지 리더선)
+const endY = {D:ys(D[30]), B:ys(B[30]), W:ys(W[30])};
+const lab = [['Dubai','D','--series-dubai',endY.D-14],['Brent','B','--series-brent',endY.B+2],['WTI','W','--series-wti',endY.W+18]];
+lab.forEach(([name,k,c,ly])=>{
+  el('path',{class:'leader', stroke:`var(${c})`, d:`M${X1},${endY[k]} L913,${ly-4}`});
+  el('text',{class:'direct-label', x:917, y:ly, fill:`var(${c})`}, name);
+});
+
+// hover
+const svg=document.getElementById('chart'), hit=document.getElementById('hit'),
+      cross=document.getElementById('cross'), tip=document.getElementById('tip'),
+      wrap=document.getElementById('wrap'),
+      dots={D:document.getElementById('hd-dubai'),B:document.getElementById('hd-brent'),W:document.getElementById('hd-wti')};
+
+function show(l){
+  const x=xs(l);
+  cross.setAttribute('x1',x); cross.setAttribute('x2',x); cross.style.opacity=.55;
+  [['D',D],['B',B],['W',W]].forEach(([k,arr])=>{
+    dots[k].setAttribute('cx',x); dots[k].setAttribute('cy',ys(arr[l])); dots[k].style.opacity=1;
+  });
+  const mark=k=>PEAK[k]===l?' ★':'';
+  const row=(c,n,v,k)=>'<div class="tip-row"><span class="swatch" style="width:9px;height:9px;border-radius:2px;background:var('+c+')"></span><span class="tip-name">'+n+'</span><span class="tip-val">'+v.toFixed(5)+mark(k)+'</span></div>';
+  tip.innerHTML='<div class="tip-lag">lag '+l+'일</div>'
+    +row('--series-dubai','Dubai',D[l],'D')
+    +row('--series-brent','Brent',B[l],'B')
+    +row('--series-wti','WTI',W[l],'W');
+  const rect=wrap.getBoundingClientRect(), px=x/1000*rect.width;
+  const top=Math.max(D[l],B[l],W[l]);
+  tip.style.opacity=1;
+  tip.style.left=Math.min(Math.max(px+14,0), rect.width-tip.offsetWidth-4)+'px';
+  tip.style.top=(ys(top)/520*rect.height - 90)+'px';
+}
+function hide(){ cross.style.opacity=0; Object.values(dots).forEach(d=>d.style.opacity=0); tip.style.opacity=0; }
+function move(e){
+  const rect=svg.getBoundingClientRect();
+  const vx=(e.clientX-rect.left)/rect.width*1000;
+  const l=Math.round(Math.min(Math.max((vx-X0)/(X1-X0)*30,0),30));
+  show(l);
+}
+hit.addEventListener('mousemove',move);
+hit.addEventListener('mouseleave',hide);
+hit.addEventListener('touchmove',e=>{ e.preventDefault(); move(e.touches[0]); },{passive:false});
+
+// 표
+const tb=document.querySelector('#tbl tbody');
+tb.innerHTML=LAGS.map(l=>{
+  const pk=(PEAK.D===l||PEAK.B===l||PEAK.W===l)?' class="pk"':'';
+  const s=(v,k)=>v.toFixed(5)+(PEAK[k]===l?' ★':'');
+  return '<tr'+pk+'><td>'+l+'</td><td>'+s(D[l],'D')+'</td><td>'+s(B[l],'B')+'</td><td>'+s(W[l],'W')+'</td></tr>';
+}).join('');
+</script>
+</body>
+</html>
